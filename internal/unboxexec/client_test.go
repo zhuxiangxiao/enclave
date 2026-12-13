@@ -13,8 +13,22 @@ func allowAll() []*regexp.Regexp {
 	return []*regexp.Regexp{regexp.MustCompile(".*")}
 }
 
+// shortSocketTempDir creates a short temporary directory under /tmp so Unix domain
+// socket paths never exceed macOS's 104-byte sockaddr_un.sun_path kernel limit.
+func shortSocketTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "enc-test-*")
+	if err != nil {
+		return t.TempDir()
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(dir)
+	})
+	return dir
+}
+
 func TestSendRequest(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "test.sock")
+	sockPath := filepath.Join(shortSocketTempDir(t), "test.sock")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -43,7 +57,7 @@ func TestSendRequest(t *testing.T) {
 }
 
 func TestSendRequestWithDir(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "test.sock")
+	sockPath := filepath.Join(shortSocketTempDir(t), "test.sock")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -69,7 +83,7 @@ func TestSendRequestWithDir(t *testing.T) {
 }
 
 func TestSendRequestWithEnv(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "test.sock")
+	sockPath := filepath.Join(shortSocketTempDir(t), "test.sock")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -96,7 +110,7 @@ func TestSendRequestWithEnv(t *testing.T) {
 }
 
 func TestSendRequestNoCommand(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "test.sock")
+	sockPath := filepath.Join(shortSocketTempDir(t), "test.sock")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -126,7 +140,7 @@ func TestSendRequestConnectionError(t *testing.T) {
 }
 
 func TestCommandAllowed(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "test.sock")
+	sockPath := filepath.Join(shortSocketTempDir(t), "test.sock")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -153,7 +167,7 @@ func TestCommandAllowed(t *testing.T) {
 }
 
 func TestCommandRejected(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "test.sock")
+	sockPath := filepath.Join(shortSocketTempDir(t), "test.sock")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -177,7 +191,7 @@ func TestCommandRejected(t *testing.T) {
 }
 
 func TestCommandRejectedNoPatterns(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "test.sock")
+	sockPath := filepath.Join(shortSocketTempDir(t), "test.sock")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

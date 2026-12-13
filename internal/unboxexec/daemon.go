@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -35,14 +37,16 @@ type ExecResponse struct {
 
 const defaultTimeout = 60 // seconds
 
-// Server manages the unboxexec Unix Domain Socket daemon lifecycle.
+// Server manages the unboxexec Unix Domain Socket and Filesystem Spool daemon lifecycle.
 type Server struct {
 	SocketPath      string
 	PIDPath         string
+	SpoolPath       string
 	AllowedCommands []*regexp.Regexp
 
 	listener net.Listener
 	mu       sync.Mutex
+	wg       sync.WaitGroup
 	ctx      context.Context
 	cancel   context.CancelFunc
 	doneChan chan struct{}
@@ -54,15 +58,23 @@ func NewServer(sockPath string, allowedCommands []*regexp.Regexp) *Server {
 	return &Server{
 		SocketPath:      sockPath,
 		PIDPath:         sockPath + ".pid",
+		SpoolPath:       SpoolPath(sockPath),
 		AllowedCommands: allowedCommands,
 		doneChan:        make(chan struct{}),
 	}
 }
 
-// IsServerRunning checks if a daemon is actively listening on the given socket path.
+func isPermissionDialError(err error) bool {
+	return errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) || errors.Is(err, os.ErrPermission)
+}
+
+// IsServerRunning checks if a daemon is actively listening on the given socket path
+// (or via its companion filesystem spool when socket dial is blocked by a sandbox).
 func IsServerRunning(sockPath string) bool {
-	if _, err := os.Stat(sockPath); os.IsNotExist(err) {
-		return false
+	if _, err := os.Stat(sockPath); err != nil {
+		if os.IsNotExist(err) {
+			return false
+		}
 	}
 
 	conn, err := net.DialTimeout("unix", sockPath, 500*time.Millisecond)
@@ -70,11 +82,18 @@ func IsServerRunning(sockPath string) bool {
 		conn.Close()
 		return true
 	}
+
+	// Inside a network-denied Seatbelt sandbox (e.g. Gemini Desktop RequiresNetworkAccess=false),
+	// net.DialTimeout returns EPERM even when the host daemon is actively running.
+	if isPermissionDialError(err) {
+		return IsSpoolAlive(SpoolPath(sockPath))
+	}
+
 	return false
 }
 
-// Start starts listening on the Unix domain socket.
-// It detects and cleans up stale socket/PID files if the server is not active.
+// Start starts listening on both the Unix domain socket and the filesystem spool directory.
+// It detects and cleans up stale socket/PID/spool files if the server is not active.
 func (s *Server) Start(parentCtx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -82,16 +101,22 @@ func (s *Server) Start(parentCtx context.Context) error {
 	if s.SocketPath == "" {
 		return errors.New("socket path is required")
 	}
+	if s.SpoolPath == "" {
+		s.SpoolPath = SpoolPath(s.SocketPath)
+	}
 
 	// Check if server is already running
 	if IsServerRunning(s.SocketPath) {
 		return fmt.Errorf("server is already running on %s", s.SocketPath)
 	}
 
-	// Clean up stale socket and PID file if present
+	// Clean up stale socket, PID file, and spool directory if present
 	_ = os.Remove(s.SocketPath)
 	if s.PIDPath != "" {
 		_ = os.Remove(s.PIDPath)
+	}
+	if s.SpoolPath != "" {
+		_ = os.RemoveAll(s.SpoolPath)
 	}
 
 	// Ensure parent directory exists
@@ -105,6 +130,13 @@ func (s *Server) Start(parentCtx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to listen on %s: %w", s.SocketPath, err)
 	}
+
+	if err := initSpoolDir(s.SpoolPath); err != nil {
+		_ = listener.Close()
+		_ = os.Remove(s.SocketPath)
+		return err
+	}
+
 	s.listener = listener
 
 	// Write PID file
@@ -118,19 +150,34 @@ func (s *Server) Start(parentCtx context.Context) error {
 	}
 	s.ctx, s.cancel = context.WithCancel(parentCtx)
 
-	// Start accept loop
+	s.wg.Add(3)
 	go s.acceptLoop()
+	go s.spoolLoop()
+	go s.spoolHeartbeatLoop()
 
 	// Monitor context cancellation
 	go func() {
 		<-s.ctx.Done()
-		s.Stop()
+		_ = s.Stop()
+	}()
+
+	// Close doneChan only after all socket & spool workers finish and artifacts are removed
+	go func() {
+		s.wg.Wait()
+		_ = os.Remove(s.SocketPath)
+		if s.PIDPath != "" {
+			_ = os.Remove(s.PIDPath)
+		}
+		if s.SpoolPath != "" {
+			_ = os.RemoveAll(s.SpoolPath)
+		}
+		close(s.doneChan)
 	}()
 
 	return nil
 }
 
-// Stop gracefully shuts down the server and cleans up the socket file and PID file.
+// Stop gracefully shuts down the server and cleans up the socket, PID, and spool artifacts.
 func (s *Server) Stop() error {
 	s.mu.Lock()
 	if s.stopped {
@@ -152,24 +199,21 @@ func (s *Server) Stop() error {
 	if s.PIDPath != "" {
 		_ = os.Remove(s.PIDPath)
 	}
+	if s.SpoolPath != "" {
+		_ = os.Remove(filepath.Join(s.SpoolPath, "heartbeat"))
+	}
 
 	s.mu.Unlock()
 	return err
 }
 
-// Wait blocks until the server accept loop terminates.
+// Wait blocks until all server loops and in-flight jobs terminate.
 func (s *Server) Wait() {
 	<-s.doneChan
 }
 
 func (s *Server) acceptLoop() {
-	defer close(s.doneChan)
-	defer func() {
-		_ = os.Remove(s.SocketPath)
-		if s.PIDPath != "" {
-			_ = os.Remove(s.PIDPath)
-		}
-	}()
+	defer s.wg.Done()
 
 	for {
 		conn, err := s.listener.Accept()
@@ -184,12 +228,16 @@ func (s *Server) acceptLoop() {
 				continue
 			}
 		}
-		go handleConnection(s.ctx, conn, s.AllowedCommands)
+		s.wg.Add(1)
+		go func(c net.Conn) {
+			defer s.wg.Done()
+			handleConnection(s.ctx, c, s.AllowedCommands)
+		}(conn)
 	}
 }
 
-// StartDaemon starts a Unix Domain Socket server that accepts command execution
-// requests. It runs in a goroutine and stops when ctx is cancelled.
+// StartDaemon starts a Unix Domain Socket + FS Spool server that accepts command execution
+// requests. It runs in background goroutines and stops when ctx is cancelled.
 // Kept for backward compatibility with existing callers.
 func StartDaemon(ctx context.Context, sockPath string, allowedCommands []*regexp.Regexp) error {
 	srv := NewServer(sockPath, allowedCommands)
@@ -260,6 +308,16 @@ func fixPythonCodeEscapes(cmd string, args []string) []string {
 
 // executeCommand runs the requested command and returns the response.
 func executeCommand(ctx context.Context, req *ExecRequest, allowedCommands []*regexp.Regexp) ExecResponse {
+	return executeCommandStreaming(ctx, req, allowedCommands, nil, nil)
+}
+
+// executeCommandStreaming runs the requested command, optionally teeing live output to extraStdout/extraStderr.
+func executeCommandStreaming(
+	ctx context.Context,
+	req *ExecRequest,
+	allowedCommands []*regexp.Regexp,
+	extraStdout, extraStderr io.Writer,
+) ExecResponse {
 	if req.Command == "" {
 		return ExecResponse{Error: "command is required"}
 	}
@@ -289,6 +347,7 @@ func executeCommand(ctx context.Context, req *ExecRequest, allowedCommands []*re
 	defer cancel()
 
 	cmd := exec.CommandContext(cmdCtx, req.Command, req.Args...)
+	cmd.WaitDelay = 2 * time.Second
 
 	// Set environment variables
 	if len(req.Env) > 0 {
@@ -303,8 +362,16 @@ func executeCommand(ctx context.Context, req *ExecRequest, allowedCommands []*re
 	}
 
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	if extraStdout != nil {
+		cmd.Stdout = io.MultiWriter(&stdout, extraStdout)
+	} else {
+		cmd.Stdout = &stdout
+	}
+	if extraStderr != nil {
+		cmd.Stderr = io.MultiWriter(&stderr, extraStderr)
+	} else {
+		cmd.Stderr = &stderr
+	}
 
 	err := cmd.Run()
 

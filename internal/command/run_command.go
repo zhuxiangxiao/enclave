@@ -8,10 +8,10 @@ import (
 	"os/exec"
 	"runtime"
 
+	"github.com/urfave/cli/v3"
 	"github.com/zhuxiangxiao/enclave/v3/internal/config"
 	"github.com/zhuxiangxiao/enclave/v3/internal/sandbox"
 	"github.com/zhuxiangxiao/enclave/v3/internal/unboxexec"
-	"github.com/urfave/cli/v3"
 )
 
 func RunCommand() *cli.Command {
@@ -89,10 +89,15 @@ func runSandboxed(ctx context.Context, args []string, cfg *config.Config) error 
 
 	// Start the daemon for sandbox-external command execution
 	sockPath := sandbox.SocketPath()
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	srv := unboxexec.NewServer(sockPath, allowedCommands)
+	daemonCtx, cancel := context.WithCancel(ctx)
+	defer func() {
+		cancel()
+		_ = srv.Stop()
+		srv.Wait()
+	}()
 
-	if err := unboxexec.StartDaemon(ctx, sockPath, allowedCommands); err != nil {
+	if err := srv.Start(daemonCtx); err != nil {
 		return fmt.Errorf("failed to start daemon: %w", err)
 	}
 
@@ -105,7 +110,7 @@ func runSandboxed(ctx context.Context, args []string, cfg *config.Config) error 
 	sandboxExecArgs = append(sandboxExecArgs, args...)
 
 	// Run sandbox-exec as a child process
-	eCmd := exec.CommandContext(ctx, "sandbox-exec", sandboxExecArgs...)
+	eCmd := exec.CommandContext(daemonCtx, "sandbox-exec", sandboxExecArgs...)
 	eCmd.Env = append(os.Environ(),
 		"ENCLAVE_SANDBOX=1",
 		"ENCLAVE_UNBOXEXEC_SOCK="+sockPath,
@@ -116,7 +121,6 @@ func runSandboxed(ctx context.Context, args []string, cfg *config.Config) error 
 	eCmd.Stderr = os.Stderr
 
 	err = eCmd.Run()
-	cancel() // shut down daemon
 
 	if err != nil {
 		var exitErr *exec.ExitError

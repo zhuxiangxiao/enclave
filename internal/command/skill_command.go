@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/zhuxiangxiao/enclave/v3/internal/skill"
 	"github.com/urfave/cli/v3"
+	"github.com/zhuxiangxiao/enclave/v3/internal/skill"
 )
 
 func SkillCommand() *cli.Command {

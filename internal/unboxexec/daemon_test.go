@@ -10,7 +10,7 @@ import (
 )
 
 func TestServerLifecycle(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketTempDir(t)
 	sockPath := filepath.Join(tmpDir, "server.sock")
 
 	srv := NewServer(sockPath, allowAll())
@@ -62,7 +62,7 @@ func TestServerLifecycle(t *testing.T) {
 }
 
 func TestStaleSocketCleanup(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketTempDir(t)
 	sockPath := filepath.Join(tmpDir, "stale.sock")
 	pidPath := sockPath + ".pid"
 
@@ -95,7 +95,7 @@ func TestStaleSocketCleanup(t *testing.T) {
 }
 
 func TestInvalidDirectory(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketTempDir(t)
 	sockPath := filepath.Join(tmpDir, "dir.sock")
 
 	srv := NewServer(sockPath, allowAll())
@@ -124,7 +124,7 @@ func TestInvalidDirectory(t *testing.T) {
 }
 
 func TestStderrAndExitCode(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketTempDir(t)
 	sockPath := filepath.Join(tmpDir, "stderr.sock")
 
 	srv := NewServer(sockPath, allowAll())
@@ -156,7 +156,7 @@ func TestStderrAndExitCode(t *testing.T) {
 }
 
 func TestCommandTimeout(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketTempDir(t)
 	sockPath := filepath.Join(tmpDir, "timeout.sock")
 
 	srv := NewServer(sockPath, allowAll())
@@ -198,7 +198,7 @@ func TestCommandTimeout(t *testing.T) {
 }
 
 func TestConcurrentRequests(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketTempDir(t)
 	sockPath := filepath.Join(tmpDir, "concurrent.sock")
 
 	srv := NewServer(sockPath, allowAll())
@@ -239,7 +239,7 @@ func TestConcurrentRequests(t *testing.T) {
 }
 
 func TestUnescapeStringAndMultilineExecution(t *testing.T) {
-	tmpDir := t.TempDir()
+	tmpDir := shortSocketTempDir(t)
 	sockPath := filepath.Join(tmpDir, "unescape.sock")
 
 	srv := NewServer(sockPath, allowAll())

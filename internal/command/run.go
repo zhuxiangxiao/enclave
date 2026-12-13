@@ -3,8 +3,8 @@ package command
 import (
 	"context"
 
-	"github.com/zhuxiangxiao/enclave/v3/internal/version"
 	"github.com/urfave/cli/v3"
+	"github.com/zhuxiangxiao/enclave/v3/internal/version"
 )
 
 func Run(args []string) error {

@@ -107,6 +107,8 @@ JSON over Unix Domain Socket:
 |---|---|
 | `ENCLAVE_SANDBOX` | Set to `1` inside the sandbox |
 | `ENCLAVE_UNBOXEXEC_SOCK` | Unix socket path for communicating with the unboxexec proxy daemon |
+| `ENCLAVE_UNBOXEXEC_SPOOL` | Optional override for the companion filesystem spool directory (defaults to `<socket>.spool`) |
+| `ENCLAVE_UNBOXEXEC_TRANSPORT` | Optional transport selector (`auto` [default], `spool`/`fs`, or `socket`/`unix`) |
 | `ENCLAVE_CONFIG` | Path to the effective config dump file |
 
 ## Development

@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
+	"github.com/urfave/cli/v3"
 	"github.com/zhuxiangxiao/enclave/v3/internal/sandbox"
 	"github.com/zhuxiangxiao/enclave/v3/internal/unboxexec"
-	"github.com/urfave/cli/v3"
 )
 
 func UnboxexecCommand() *cli.Command {
@@ -16,6 +18,11 @@ func UnboxexecCommand() *cli.Command {
 		Name:  "unboxexec",
 		Usage: "Execute a command outside the sandbox via the unboxexec daemon",
 		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "socket",
+				Aliases: []string{"s"},
+				Usage:   "Path to proxy Unix Domain Socket (auto-falls back to <socket>.spool when socket dial is blocked)",
+			},
 			&cli.StringFlag{
 				Name:    "dir",
 				Aliases: []string{"C"},
@@ -37,7 +44,7 @@ func UnboxexecCommand() *cli.Command {
 }
 
 func unboxexecAction(ctx context.Context, cmd *cli.Command) error {
-	sockPath := sandbox.DefaultProxySocketPath()
+	sockPath := sandbox.ResolveUnboxexecSocketPath(cmd.String("socket"))
 	if sockPath == "" {
 		return fmt.Errorf("ENCLAVE_UNBOXEXEC_SOCK is not set and default socket path could not be determined")
 	}
@@ -79,16 +86,21 @@ func unboxexecAction(ctx context.Context, cmd *cli.Command) error {
 		Timeout: int(cmd.Int("timeout")),
 	}
 
-	resp, err := unboxexec.SendRequest(sockPath, req)
-	if err != nil {
-		return err
+	outW := cmd.Writer
+	if outW == nil {
+		outW = os.Stdout
+	}
+	errW := cmd.ErrWriter
+	if errW == nil {
+		errW = os.Stderr
 	}
 
-	if resp.Stdout != "" {
-		fmt.Fprint(os.Stdout, resp.Stdout)
-	}
-	if resp.Stderr != "" {
-		fmt.Fprint(os.Stderr, resp.Stderr)
+	sigCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSig()
+
+	resp, err := unboxexec.SendRequestStream(sigCtx, sockPath, req, outW, errW)
+	if err != nil {
+		return err
 	}
 
 	if resp.Error != "" {

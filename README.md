@@ -352,6 +352,8 @@ The following environment variables are used by enclave:
 |---|---|
 | `ENCLAVE_SANDBOX` | Set to `1` inside the sandbox |
 | `ENCLAVE_UNBOXEXEC_SOCK` | Unix socket path for communicating with the unboxexec proxy daemon (read by `enclave unboxexec` and set by `enclave run`) |
+| `ENCLAVE_UNBOXEXEC_SPOOL` | Optional path to the companion filesystem spool directory (defaults to `<socket>.spool`; used automatically when `AF_UNIX` socket `connect(2)` is blocked by `(deny network*)` sandboxes or cross-VM mounts) |
+| `ENCLAVE_UNBOXEXEC_TRANSPORT` | Optional transport mode: `auto` (default: Unix socket first, seamless FS spool fallback), `spool` (`fs`), or `socket` (`unix`) |
 | `ENCLAVE_CONFIG` | Path to the effective config dump file |
 
 ## Agent Skill

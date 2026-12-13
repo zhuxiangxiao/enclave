@@ -63,9 +63,12 @@ enclave unboxexec [<options>] -- <command> [<args...>]
 
 | Flag | Short | Description |
 |------|-------|-------------|
+| `--socket` | `-s` | Path to proxy Unix Domain Socket (auto-falls back to `<socket>.spool` when socket connect is blocked) |
 | `--dir` | `-C` | Specify the working directory for the command |
 | `--timeout` | `-t` | Timeout in seconds (default: 60 seconds) |
 | `--env` | `-e` | Specify environment variables in `KEY=VALUE` format (can be specified multiple times) |
+
+> **Network-Denied Sandboxes (e.g. Gemini Desktop):** When `AF_UNIX` socket `connect(2)` is blocked by `(deny network*)`, `enclave unboxexec` automatically falls back to the companion filesystem spool (`<socket>.spool`, e.g. `/tmp/enclave.sock.spool`) over VFS file operations—requiring zero network permissions and zero approval prompts while preserving `unboxexec_allowed_commands` validation and real-time output streaming.
 
 ### Examples
 

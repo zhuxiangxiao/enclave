@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/zhuxiangxiao/enclave/v3/internal/config"
 	"github.com/urfave/cli/v3"
+	"github.com/zhuxiangxiao/enclave/v3/internal/config"
 )
 
 func ConfigCommand() *cli.Command {
@@ -111,8 +111,8 @@ func tomlString(s string) string {
 	return `"` + s + `"`
 }
 
-// tomlMultilineString formats s as a TOML multiline literal string (''' delimited).
-// If s contains ''', falls back to a TOML multiline basic string (""" delimited).
+// tomlMultilineString formats s as a TOML multiline literal string (”' delimited).
+// If s contains ”', falls back to a TOML multiline basic string (""" delimited).
 func tomlMultilineString(s string) string {
 	// Ensure the content ends with a newline for clean closing delimiter placement.
 	if !strings.HasSuffix(s, "\n") {

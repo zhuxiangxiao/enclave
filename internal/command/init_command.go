@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/zhuxiangxiao/enclave/v3/internal/sandbox"
 	"github.com/urfave/cli/v3"
+	"github.com/zhuxiangxiao/enclave/v3/internal/sandbox"
 )
 
 // projectConfigTemplate generates the template for project-specific enclave.toml.

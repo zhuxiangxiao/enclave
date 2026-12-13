@@ -11,10 +11,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/urfave/cli/v3"
 	"github.com/zhuxiangxiao/enclave/v3/internal/config"
 	"github.com/zhuxiangxiao/enclave/v3/internal/sandbox"
 	"github.com/zhuxiangxiao/enclave/v3/internal/unboxexec"
-	"github.com/urfave/cli/v3"
 )
 
 func ProxyCommand() *cli.Command {
@@ -33,8 +33,8 @@ func ProxyCommand() *cli.Command {
 				Usage:   "Path to Unix Domain Socket for proxy daemon",
 			},
 			&cli.BoolFlag{
-				Name:    "foreground",
-				Usage:   "Run proxy daemon in foreground mode (default behavior)",
+				Name:  "foreground",
+				Usage: "Run proxy daemon in foreground mode (default behavior)",
 			},
 			&cli.BoolFlag{
 				Name:    "background",
@@ -63,6 +63,7 @@ func proxyAction(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	pidPath := sockPath + ".pid"
+	spoolPath := unboxexec.SpoolPath(sockPath)
 
 	// Handle --status
 	if cmd.Bool("status") {
@@ -77,18 +78,21 @@ func proxyAction(ctx context.Context, cmd *cli.Command) error {
 				fmt.Fprintln(out, "enclave host command proxy status: running")
 			}
 			fmt.Fprintf(out, "socket: %s\n", sockPath)
+			fmt.Fprintf(out, "spool:  %s\n", spoolPath)
 			return nil
 		}
 		fmt.Fprintln(out, "enclave host command proxy status: stopped")
 		fmt.Fprintf(out, "socket: %s\n", sockPath)
+		fmt.Fprintf(out, "spool:  %s\n", spoolPath)
 		return nil
 	}
 
 	// Handle --stop
 	if cmd.Bool("stop") {
 		if !unboxexec.IsServerRunning(sockPath) {
-			// Clean up stale pid file if present
+			// Clean up stale pid file and spool dir if present
 			_ = os.Remove(pidPath)
+			_ = os.RemoveAll(spoolPath)
 			fmt.Fprintln(out, "enclave host command proxy is not running")
 			return nil
 		}
@@ -161,6 +165,7 @@ func proxyAction(ctx context.Context, cmd *cli.Command) error {
 			if unboxexec.IsServerRunning(sockPath) {
 				fmt.Fprintln(out, "enclave host command proxy started in background")
 				fmt.Fprintf(out, "socket: %s\n", sockPath)
+				fmt.Fprintf(out, "spool:  %s\n", spoolPath)
 				return nil
 			}
 		}
@@ -207,6 +212,7 @@ func proxyAction(ctx context.Context, cmd *cli.Command) error {
 
 	fmt.Fprintln(out, "enclave host command proxy started")
 	fmt.Fprintf(out, "socket: %s\n", sockPath)
+	fmt.Fprintf(out, "spool:  %s\n", srv.SpoolPath)
 
 	<-sigCtx.Done()
 	fmt.Fprintln(out, "\nshutting down enclave host command proxy...")

@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/urfave/cli/v3"
 	"github.com/zhuxiangxiao/enclave/v3/internal/config"
 	"github.com/zhuxiangxiao/enclave/v3/internal/sandbox"
-	"github.com/urfave/cli/v3"
 )
 
 // userConfigTemplate generates the template for user-level config.toml.
